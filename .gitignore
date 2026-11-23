@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+sumo/network.net.xml
+sumo/routes.rou.xml
+models/*/routes/
+models/*/tripinfo/
+models/*/val/
+results/*/routes/
+results/*/tripinfo/
+results/dashboard_runs/

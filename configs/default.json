@@ -1,0 +1,94 @@
+{
+  "simulation": {
+    "tls_id": "C",
+    "horizon": 3600,
+    "decision_interval": 5,
+    "yellow_time": 3,
+    "all_red_time": 1,
+    "min_green": 10,
+    "max_green": 60,
+    "time_to_teleport": 300,
+    "speed_limit": 13.89,
+    "vehicle_space": 7.5
+  },
+
+  "traffic": {
+    "turning": {"left": 0.15, "straight": 0.70, "right": 0.15}
+  },
+
+  "scenarios": {
+    "normal":     {"segments": [{"end_frac": 1.0, "flows": {"N": 400, "S": 400, "E": 400, "W": 400}}]},
+    "heavy":      {"segments": [{"end_frac": 1.0, "flows": {"N": 750, "S": 750, "E": 750, "W": 750}}]},
+    "uneven":     {"segments": [{"end_frac": 1.0, "flows": {"N": 250, "S": 250, "E": 800, "W": 800}}]},
+    "surge":      {"segments": [{"end_frac": 0.33, "flows": {"N": 400, "S": 400, "E": 400, "W": 400}},
+                                {"end_frac": 0.67, "flows": {"N": 900, "S": 900, "E": 900, "W": 900}},
+                                {"end_frac": 1.0,  "flows": {"N": 400, "S": 400, "E": 400, "W": 400}}]},
+    "unfamiliar": {"segments": [{"end_frac": 1.0, "flows": {"N": 850, "S": 600, "E": 200, "W": 150}}],
+                   "turning": {"left": 0.35, "straight": 0.50, "right": 0.15}}
+  },
+
+  "faults": {
+    "window_frac": [0.33, 0.67],
+    "base_scenario": "normal",
+    "types": {
+      "missing": {"mode": "missing", "lane_fraction": 0.5},
+      "stale":   {"mode": "stale",   "lane_fraction": 1.0},
+      "delayed": {"mode": "delayed", "delay": 60},
+      "noise":   {"mode": "noise",   "lane_fraction": 1.0, "std": 6.0},
+      "corrupt": {"mode": "corrupt", "lane_fraction": 0.3}
+    }
+  },
+
+  "reward": {
+    "w_queue": 1.0,
+    "w_wait": 0.25,
+    "w_throughput": 0.5,
+    "w_switch": 0.1,
+    "clip": 10.0
+  },
+
+  "dqn": {
+    "hidden": [128, 128],
+    "lr": 0.0005,
+    "gamma": 0.99,
+    "batch_size": 64,
+    "buffer_size": 50000,
+    "learn_start": 500,
+    "target_update": 500,
+    "eps_start": 1.0,
+    "eps_end": 0.05,
+    "eps_decay_frac": 0.7,
+    "double_dqn": true,
+    "grad_clip": 10.0
+  },
+
+  "training": {
+    "episodes": 100,
+    "episode_horizon": 1800,
+    "train_scenarios": ["normal", "heavy", "uneven", "surge"],
+    "val_scenarios": ["normal", "heavy", "uneven"],
+    "val_seeds": [1000, 1001],
+    "val_every": 5,
+    "seed": 0
+  },
+
+  "reliability": {
+    "max_delay": 10,
+    "stale_decisions": 4,
+    "capacity_margin": 1.2,
+    "speed_margin": 1.5,
+    "ood_factor": 1.5,
+    "ood_triggers_fallback": true,
+    "recovery_decisions": 6,
+    "min_coverage": 0.5,
+    "max_hold_age": 30
+  },
+
+  "experiments": {
+    "controllers": ["fixed_time", "queue_aware", "max_pressure", "dqn", "hybrid"],
+    "scenarios": ["normal", "heavy", "uneven", "surge", "unfamiliar",
+                  "fault_missing", "fault_stale", "fault_delayed", "fault_noise", "fault_corrupt"],
+    "seeds": [2000, 2001, 2002],
+    "model": "models/dqn/best.pt"
+  }
+}

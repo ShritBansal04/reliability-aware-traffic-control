@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Four-way intersection: centre node C is signal-controlled, N/S/E/W are the outer ends. -->
+<nodes xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/nodes_file.xsd">
+    <node id="C" x="0.0"    y="0.0"    type="traffic_light" tl="C"/>
+    <node id="N" x="0.0"    y="300.0"  type="priority"/>
+    <node id="S" x="0.0"    y="-300.0" type="priority"/>
+    <node id="E" x="300.0"  y="0.0"    type="priority"/>
+    <node id="W" x="-300.0" y="0.0"    type="priority"/>
+</nodes>
