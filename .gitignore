@@ -10,3 +10,12 @@ models/*/val/
 results/*/routes/
 results/*/tripinfo/
 results/dashboard_runs/
+models/*/train_state.pt
+
+wheels/
+_archive/
+log_*.txt
+results/demo/
+results/val_compare/routes/
+.pytest_cache/
+Claude outputs/

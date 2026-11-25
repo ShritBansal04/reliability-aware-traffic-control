@@ -38,6 +38,8 @@ def main():
     p.add_argument("--horizon", type=int, default=None)
     p.add_argument("--name", default=None, help="results folder name (default: timestamp)")
     p.add_argument("--quick", action="store_true")
+    p.add_argument("--resume", action="store_true", help="skip runs already in <run>/summary.csv")
+    p.add_argument("--max-seconds", type=float, default=None, help="stop cleanly after about this long")
     args = p.parse_args()
 
     cfg = load_config(args.config)
@@ -58,14 +60,27 @@ def main():
     cfg["simulation"]["horizon"] = horizon
     cfg["experiments"].update({"controllers": controllers, "scenarios": scenarios, "seeds": seeds,
                                "model": str(model)})
-    save_config(cfg, out / "config.json")
+    if not (args.resume and (out / "config.json").exists()):
+        save_config(cfg, out / "config.json")
 
-    summaries, events = [], []
+    summaries, events, done = [], [], set()
+    if args.resume and (out / "summary.csv").exists():
+        prev = pd.read_csv(out / "summary.csv")
+        summaries = prev.to_dict("records")
+        done = {(r["controller"], r["scenario"], int(r["seed"])) for r in summaries}
+        if (out / "events.csv").exists() and (out / "events.csv").stat().st_size > 2:
+            events = pd.read_csv(out / "events.csv").to_dict("records")
+    t_start, run_est = time.time(), 30.0
     total, k = len(controllers) * len(scenarios) * len(seeds), 0
     for scenario in scenarios:
         for seed in seeds:
             for name in controllers:
                 k += 1
+                if (name, scenario, seed) in done:
+                    continue
+                if args.max_seconds and time.time() - t_start + run_est * 1.3 > args.max_seconds:
+                    print(f"PAUSED with {len(done)}/{total} runs done", flush=True)
+                    sys.exit(3)
                 t0 = time.time()
                 ctrl = make_controller(name, cfg, str(model))
                 summary, timeline, ev = run_episode(cfg, ctrl, scenario, seed, out, horizon=horizon)
@@ -74,10 +89,13 @@ def main():
                 events += ev
                 pd.DataFrame(summaries).to_csv(out / "summary.csv", index=False)
                 pd.DataFrame(events).to_csv(out / "events.csv", index=False)
+                done.add((name, scenario, seed))
+                run_est = max(run_est * 0.7, time.time() - t0)
                 print(f"[{k}/{total}] {name:12s} {scenario:14s} seed {seed}: "
                       f"wait {summary.get('avg_waiting_time', float('nan')):6.1f}s  "
                       f"queue {summary['avg_queue']:5.1f}  thr {summary['throughput']:5d}  "
                       f"({time.time() - t0:.0f}s)", flush=True)
+    print("ALL RUNS COMPLETE")
     print(f"\nDone. Results in {out}\nNext: python -m evaluation.plots {out}")
 
 

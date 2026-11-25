@@ -89,3 +89,13 @@ def test_max_pressure_uses_downstream(info, make_obs):
     out[info.out_lanes.index("C2E_2")] = 40
     out[info.out_lanes.index("C2W_2")] = 40
     assert c.phase_pressures(make_obs(counts=counts, out=out))[1] < 0
+
+
+def test_max_red_serves_starved_phase():
+    s = SafetyLayer(GREENS, 3, 1, 10, 60, max_red=120)
+    for t in range(0, 130, 5):
+        s.served(0, t)
+    s.served(2, 50)
+    d = s.resolve(current=0, elapsed=20, requested=0, now=130)
+    assert d.action == 1 and d.override == "max_red"   # phase 1 never served, phase 3 too: lowest index first
+    assert s.resolve(current=0, elapsed=5, requested=0, now=130).action == 0  # min green still respected

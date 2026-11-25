@@ -95,10 +95,16 @@ class SumoEnvironment:
             if "y" not in s.lower() and any(c in "Gg" for c in s):
                 greens.append(s)
                 durations.append(float(p.duration))
+        if sim.get("protected_left_only", True):
+            # Remove permissive ('g', yield-to-oncoming) greens: left turns only move on their protected
+            # phase. Permissive lefts waiting inside the junction caused junction deadlocks whenever an
+            # adaptive controller switched straight to the other axis (see README, design decisions).
+            greens = [g.replace("g", "r") for g in greens]
         links = self.conn.trafficlight.getControlledLinks(self.tls)
         self.info = IntersectionInfo.from_links(
             greens, durations, links, self.conn.lane.getLength, sim["vehicle_space"], sim["speed_limit"])
-        self.safety = SafetyLayer(greens, sim["yellow_time"], sim["all_red_time"], sim["min_green"], sim["max_green"])
+        self.safety = SafetyLayer(greens, sim["yellow_time"], sim["all_red_time"], sim["min_green"], sim["max_green"],
+                                  sim.get("max_red"))
         self.in_edges = sorted({l.rsplit("_", 1)[0] for l in self.info.in_lanes})
 
     # --------------------------------------------------------------- stepping
@@ -119,7 +125,7 @@ class SumoEnvironment:
         self.conn.trafficlight.setRedYellowGreenState(self.tls, state)
 
     def step(self, requested) -> tuple[Observation, dict]:
-        decision = self.safety.resolve(self.phase, self.elapsed, requested)
+        decision = self.safety.resolve(self.phase, self.elapsed, requested, self.time)
         start = len(self.step_log)
         switched = decision.action != self.phase
         if switched:
@@ -133,6 +139,7 @@ class SumoEnvironment:
         for _ in range(self.interval):
             self._sim_step()
             self.elapsed += 1
+            self.safety.served(self.phase, self.time)
             if self.done:
                 break
 

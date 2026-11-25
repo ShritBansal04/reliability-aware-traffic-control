@@ -128,8 +128,10 @@ def page_simulation():
         if len(rows) % 10 == 0:
             df = pd.DataFrame(rows)
             chart.line_chart(df.set_index("time")["mean_queue"])
-            status.write(f"t = {row['time']:.0f}s | phase {row['action']} | mode {row.get('mode', '-')} | "
-                         f"{row.get('reliability', '')} {row.get('reasons', '')}")
+            msg = f"t = {row['time']:.0f}s | phase {row['action']} | queue {row['mean_queue']:.1f}"
+            if "mode" in row:
+                msg += f" | mode {row['mode']} | {row['reliability']} {row['reasons']}"
+            status.write(msg)
 
     with st.spinner("Simulating..."):
         summary, tl, events = run_episode(cfg, make_controller(controller, cfg, str(model) if model else None),
@@ -139,7 +141,7 @@ def page_simulation():
     out.mkdir(parents=True, exist_ok=True)
     tl.to_csv(out / f"{controller}_{scenario}_{seed}.csv", index=False)
     st.success("Finished")
-    st.plotly_chart(mode_timeline(tl, "Queue over time"), use_container_width=True)
+    st.plotly_chart(mode_timeline(tl, "Queue over time"), width="stretch")
     st.json({k: (round(v, 3) if isinstance(v, float) else v) for k, v in summary.items()})
     if events:
         st.dataframe(pd.DataFrame(events))
@@ -154,14 +156,14 @@ def page_training():
     d = st.selectbox("Training run", dirs, format_func=lambda p: p.name)
     log = pd.read_csv(d / "training_log.csv")
     c1, c2 = st.columns(2)
-    c1.plotly_chart(px.line(log, x="episode", y="total_reward", title="Episode reward"), use_container_width=True)
+    c1.plotly_chart(px.line(log, x="episode", y="total_reward", title="Episode reward"), width="stretch")
     fig = px.line(log, x="episode", y="avg_waiting_time", title="Average waiting time (training episodes)")
     if (d / "validation_log.csv").exists():
         v = pd.read_csv(d / "validation_log.csv")
         fig.add_scatter(x=v["episode"], y=v["val_avg_waiting_time"], mode="lines+markers", name="validation")
-    c2.plotly_chart(fig, use_container_width=True)
-    c1.plotly_chart(px.line(log, x="episode", y="epsilon", title="Epsilon"), use_container_width=True)
-    c2.plotly_chart(px.line(log, x="episode", y="mean_loss", title="Training loss"), use_container_width=True)
+    c2.plotly_chart(fig, width="stretch")
+    c1.plotly_chart(px.line(log, x="episode", y="epsilon", title="Epsilon"), width="stretch")
+    c2.plotly_chart(px.line(log, x="episode", y="mean_loss", title="Training loss"), width="stretch")
     st.subheader("Checkpoints")
     st.table(pd.DataFrame([{"file": p.name, "size_kb": round(p.stat().st_size / 1024, 1)} for p in d.glob("*.pt")]))
     st.dataframe(log.tail(20))
@@ -178,7 +180,7 @@ def page_comparison():
     d = df[df["scenario"].isin(scen)]
     g = d.groupby(["scenario", "controller"])[metric].agg(["mean", "std"]).reset_index()
     st.plotly_chart(px.bar(g, x="scenario", y="mean", color="controller", barmode="group", error_y="std",
-                           labels={"mean": metric}), use_container_width=True)
+                           labels={"mean": metric}), width="stretch")
     st.dataframe(d.groupby("controller")[[m for m in METRICS if m in d]].mean().round(2))
 
 
@@ -200,7 +202,7 @@ def page_reliability():
     c2.metric("Active controller", row["mode"])
     c3.metric("Reason", row["reasons"] if isinstance(row["reasons"], str) and row["reasons"] else "-")
     c4.metric("Fault injected (ground truth)", "yes" if row["fault_active"] else "no")
-    st.plotly_chart(mode_timeline(tl, f.stem), use_container_width=True)
+    st.plotly_chart(mode_timeline(tl, f.stem), width="stretch")
     ev = run / "events.csv"
     if ev.exists() and ev.stat().st_size > 1:
         e = pd.read_csv(ev)
@@ -224,14 +226,14 @@ def page_scenarios():
     metric = st.selectbox("Metric", [m for m in METRICS if m in df], key="scn_m")
     piv = df.pivot_table(index="controller", columns="scenario", values=metric)
     st.plotly_chart(px.imshow(piv.round(1), text_auto=True, aspect="auto", title=f"{metric} (mean over seeds)"),
-                    use_container_width=True)
+                    width="stretch")
     deg = run / "analysis" / "degradation.csv"
     if deg.exists():
         d = pd.read_csv(deg)
         d = d[d["metric"] == "avg_waiting_time"].groupby(["scenario", "controller"])["change_pct"].mean().reset_index()
         st.plotly_chart(px.bar(d, x="scenario", y="change_pct", color="controller", barmode="group",
                                title="Change in waiting time under unreliable observations (%)"),
-                        use_container_width=True)
+                        width="stretch")
     else:
         st.caption("Run `python -m evaluation.plots <run>` to compute degradation.")
 

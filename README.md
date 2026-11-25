@@ -84,8 +84,11 @@ The default turning split is 15% left, 70% straight, 15% right. Arrivals are ran
 **Safety layer** (`simulation/safety_layer.py`). Every controller only *requests* a phase. The safety layer:
 - rejects invalid phases
 - enforces 10 s minimum green and 60 s maximum green
+- enforces a 120 s **maximum red**: no phase may go unserved for longer than that
 - inserts 3 s yellow and 1 s all-red on every switch
 - checks that every applied signal state is a subset of one of the conflict-free phases
+
+Left turns are **protected-only** (see design decisions below).
 
 **State, action and reward** (`rl/features.py`).
 - State: for each incoming lane, vehicle count, queue and mean speed, all normalised; plus a one-hot of the
@@ -107,8 +110,10 @@ reliability monitor see.
   never seen during training.
 
 **Max-Pressure.**
-- Pressure of a movement = upstream lane occupancy − downstream lane occupancy, each divided by lane capacity.
-- Pressure of a phase = sum over the movements it serves. Permissive left turns (which must yield) count half.
+- Pressure of an incoming lane = its occupancy − the mean occupancy of the outgoing lanes it feeds, where
+  occupancy = vehicles / lane capacity.
+- Pressure of a phase = sum over the incoming lanes it serves.
+- Pressure is computed per lane, so the shared right+straight lane is not counted twice.
 - The controller picks the phase with the highest pressure.
 
 **Reliability monitor** (`reliability/monitor.py`). Each check produces a reason code:
@@ -167,7 +172,77 @@ seeds; for statistical claims, use more seeds than the default 3.
 Run experiments with a copied config to compare variants: `--config configs/my_variant.json`. Only the keys you
 want to change need to be in that file.
 
-## 7. Known limitations
+## 7. Design decisions found during testing
+
+These came from failures seen in the first real runs. Each fix applies to every controller equally.
+
+1. **Protected-only left turns** (`simulation.protected_left_only`).
+   - What happened: with netconvert's permissive lefts (go if the oncoming lane is clear), left-turners waited
+     *inside* the junction. When an adaptive controller switched straight to the other axis, they were
+     stranded, and the junction deadlocked in heavy traffic (average waits of 200–1,400 s).
+   - Why fixed-time was immune: its cycle always gives the same axis a protected left next, which clears the box.
+   - Fix: lefts move only on their protected phase. This is standard practice for intersections with a
+     dedicated left-turn lane.
+2. **Maximum red of 120 s** (`simulation.max_red`).
+   - What happened: adaptive controllers could starve the left phases until the left lane overflowed.
+   - Fix: no phase may wait longer than 120 s.
+3. **Per-lane pressure.** Movement-based pressure double-counted the shared right+straight lane, which made
+   Max-Pressure favour the through phases.
+4. **Resumable runs.** `rl.train` and `evaluation.run_experiments` accept `--max-seconds` and `--resume`, so long
+   jobs can run in short chunks. Optionally, set the `TRAIN_STATE_DIR` environment variable to keep the
+   training state on a fast local disk. On a normal PC you don't need any of this; just run the commands.
+
+## 8. Results (results/final)
+
+Setup: 150 runs (5 controllers × 10 scenarios × 3 evaluation seeds: 2000, 2001, 2002), 1 h simulated each.
+DQN: 100 training episodes; best validation model at episode 69. No teleports or gridlock in any run.
+Generated with `python -m evaluation.run_experiments --name final` and `python -m evaluation.plots results/final`.
+
+**Average waiting time (s/vehicle), mean over 3 seeds**
+
+| Scenario | Fixed-time | Queue-aware | Max-Pressure | DQN | Hybrid |
+|---|---|---|---|---|---|
+| normal | 24.3 | 13.2 | 13.2 | 13.0 | 13.0 |
+| heavy | 27.5 | 17.4 | 18.0 | 17.9 | 17.9 |
+| uneven | 27.1 | 12.9 | 13.2 | 13.0 | 13.0 |
+| surge | 26.7 | 19.5 | 19.9 | 17.4 | 17.4 |
+| unfamiliar | 106.5 | 15.3 | 16.6 | 15.5 | 15.5 |
+| fault_missing | 24.3 | 16.0 | 14.7 | 19.1 | 14.9 |
+| fault_stale | 24.3 | 34.9 | 58.2 | 62.4 | 17.0 |
+| fault_delayed | 24.3 | 21.1 | 19.2 | 23.3 | 16.9 |
+| fault_noise | 24.3 | 15.7 | 15.7 | 15.4 | 15.7 |
+| fault_corrupt | 24.3 | 17.5 | 29.6 | 25.9 | 13.1 |
+
+**Change in waiting time under each fault, relative to clean `normal` demand (same seed)**
+
+| Fault | Queue-aware | Max-Pressure | DQN | Hybrid |
+|---|---|---|---|---|
+| missing | +22% | +11% | +48% | +15% |
+| stale | +165% | +342% | +381% | +31% |
+| delayed | +60% | +46% | +79% | +30% |
+| noise | +19% | +19% | +19% | +21% |
+| corrupt | +33% | +125% | +100% | +1% |
+
+Fixed-time ignores sensors, so its change is 0% for every fault.
+
+**Reliability monitor (hybrid):**
+- Detection: 99–100% of faulty decisions detected, with **0 false alarms** in all 150 runs.
+- Detection delay: 3 s (22 s for stale data, which needs 4 identical readings to confirm).
+- Recovery: back to DQN about 37–40 s after the fault ends.
+- Delayed and stale data are too old for Max-Pressure, so the hybrid used its fixed-time last resort for most of
+  those windows.
+
+**What the results support (3 seeds, so trends rather than statistically strong claims):**
+- Under normal operation the hybrid behaves exactly like DQN, with no switching overhead. DQN matches
+  Max-Pressure and Queue-aware, is best under the demand surge, and halves fixed-time waiting.
+- Under unreliable observations, the hybrid cut DQN's degradation substantially for missing, stale, delayed and
+  corrupt data. Under stale and corrupt data it also beat every single controller.
+- **Noise:** no benefit. Plausible noisy values pass validation and also mislead Max-Pressure.
+- **Unfamiliar demand:** the OUT_OF_RANGE check never fired, and DQN did not degrade (15.5 s vs 15.3 s for the
+  best baseline). So this part of the hypothesis was not stressed by our unfamiliar scenario. A harsher shift
+  would be needed to test it.
+
+## 9. Known limitations
 
 - A single isolated intersection with cars only; no pedestrians or buses.
 - Detectors are modelled as perfect lane counters, plus whatever faults are injected.
@@ -175,9 +250,13 @@ want to change need to be in that file.
 - `STALE` is detected only when the whole observation freezes. A single frozen lane, or a sensor stuck at
   zero, can go unnoticed. The detection metrics will show this.
 - `OUT_OF_RANGE` uses simple maxima from training, not a learned uncertainty estimate.
-- With 3 seeds the results show trends, not statistically strong conclusions.
+- With 3 seeds the results show trends, not statistically strong conclusions. Use 5 or more seeds for Wilcoxon
+  tests.
+- The best DQN checkpoint was selected on the validation runs. Evaluation uses separate seeds.
+- The dashboard needs `streamlit`, `plotly` and `tabulate` (`pip install streamlit plotly tabulate`). It has not
+  been run yet.
 
-## 8. Suggested team split
+## 10. Suggested team split
 
 | Member | Module | Files |
 |---|---|---|

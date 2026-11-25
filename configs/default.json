@@ -7,6 +7,8 @@
     "all_red_time": 1,
     "min_green": 10,
     "max_green": 60,
+    "max_red": 120,
+    "protected_left_only": true,
     "time_to_teleport": 300,
     "speed_limit": 13.89,
     "vehicle_space": 7.5
@@ -67,7 +69,7 @@
     "episode_horizon": 1800,
     "train_scenarios": ["normal", "heavy", "uneven", "surge"],
     "val_scenarios": ["normal", "heavy", "uneven"],
-    "val_seeds": [1000, 1001],
+    "val_seeds": [1000],
     "val_every": 5,
     "seed": 0
   },
