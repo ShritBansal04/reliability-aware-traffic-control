@@ -4,3 +4,5 @@ libxext6
 libx11-6
 libsm6
 libice6
+libgl1
+libglib2.0-0
