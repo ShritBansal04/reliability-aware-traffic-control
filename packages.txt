@@ -1,0 +1,6 @@
+
+libxrender1
+libxext6
+libx11-6
+libsm6
+libice6
