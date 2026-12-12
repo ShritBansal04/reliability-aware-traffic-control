@@ -9,6 +9,7 @@ import io
 import json
 import sys
 from pathlib import Path
+import subprocess
 
 import pandas as pd
 import plotly.express as px
@@ -27,6 +28,32 @@ METRICS = ["avg_waiting_time", "avg_queue", "max_lane_queue", "throughput", "avg
 
 st.set_page_config(page_title="Reliability-Aware Traffic Signal Control", layout="wide")
 cfg = load_config()
+
+
+def ensure_sumo_network():
+    from simulation.sumo_utils import NET_FILE
+    import subprocess
+
+    if NET_FILE.exists():
+        return
+
+    st.info("SUMO network not found. Building it now...")
+
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "sumo" / "build_network.py")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True
+    )
+
+    if result.returncode != 0:
+        st.error("Failed to build SUMO network.")
+        st.code(result.stdout + "\n" + result.stderr)
+        st.stop()
+
+    if not NET_FILE.exists():
+        st.error("Network generation completed, but the file was not created.")
+        st.stop()
 
 
 def experiment_runs() -> list[Path]:
@@ -119,6 +146,9 @@ def page_simulation():
     gui = st.checkbox("Open SUMO-GUI as well (slower)")
     if not st.button("Start simulation", type="primary"):
         return
+
+    ensure_sumo_network()
+    
     from evaluation.metrics import run_episode
 
     chart, status, rows = st.empty(), st.empty(), []
